@@ -14,8 +14,14 @@
 //! runtime starts by. It reads and changes nothing, and never a secret: an
 //! identity names the secret it presents, never its value.
 
+use std::borrow::Cow;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
 use configure::presenting::{Holder, presents};
-use configure::{ConfiguredLocation, PartyConfiguration, PartyIdentity, XmipConfigurationDocument};
+use configure::{
+    Bound, ConfiguredLocation, PartyConfiguration, PartyIdentity, XmipConfigurationDocument,
+};
 use serde_json::Value;
 use xcore::settings::Applies;
 
@@ -113,30 +119,52 @@ impl Probe for PartiesReport {
         _: Option<&str>,
         row: Option<&str>,
     ) -> Result<Value, String> {
-        sheet(installation.configuration())?.answered(row)
+        let document = installation.configuration();
+        let bound = bound(document)?;
+        sheet(document, &bound)
+            .map_err(|unsaid| unsaid.to_string())?
+            .answered(row)
     }
 }
 
-/// What the node `document` configures says of its Parties.
+/// Why the Parties a node recognizes cannot be said: whom a Send Location
+/// presents does not read, in the words a node starting by it is refused
+/// in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Unsaid(String);
+
+impl Display for Unsaid {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Error for Unsaid {}
+
+/// What the node `document` configures says of its Parties, with the
+/// Locations `bound` puts on it: each row borrows its Party's name and its
+/// Locations' names.
 ///
 /// # Errors
-/// Where what the node binds does not read, in the words a node starting
-/// by it is refused in: the Locations its Applications put on it, and so
-/// whom each presents, cannot be said.
-fn sheet(document: &XmipConfigurationDocument) -> Result<Sheet, String> {
-    let bound = bound(document)?;
+/// Where whom a Send Location presents does not read, in the words a node
+/// starting by it is refused in.
+fn sheet<'d>(
+    document: &'d XmipConfigurationDocument,
+    bound: &'d Bound,
+) -> Result<Sheet<'d>, Unsaid> {
     let receives: Vec<&ConfiguredLocation> = document
         .receive_locations
         .iter()
         .chain(&bound.receive_locations)
         .collect();
-    let mut sends = Vec::new();
+    let mut sends = Vec::with_capacity(document.send_locations.len() + bound.send_locations.len());
     for location in document.send_locations.iter().chain(&bound.send_locations) {
         let presented = presents(
             location,
             &bound.designed_send_ports,
             &bound.send_port_groups,
-        )?;
+        )
+        .map_err(Unsaid)?;
         if let Holder::Party(party) = presented.holder {
             let named = (presented.at != location.name).then(|| {
                 format!(
@@ -159,7 +187,7 @@ fn sheet(document: &XmipConfigurationDocument) -> Result<Sheet, String> {
         .map(|party| line(node, party, &receives, &sends))
         .collect();
     Ok(Sheet {
-        title: format!("The Parties node {node} recognizes"),
+        title: format!("The Parties node {node} recognizes").into(),
         row: ROW,
         detail: DETAIL,
         states: &STATES,
@@ -178,50 +206,60 @@ struct Sending<'d> {
 
 /// One Party's row: how the node reaches it, from the Receive Locations
 /// `receives` and the Send Locations `sends` with the Party each presents.
-fn line(
+/// It borrows the Party's name and its Locations' names.
+fn line<'d>(
     node: &str,
-    party: &PartyConfiguration,
-    receives: &[&ConfiguredLocation],
-    sends: &[Sending<'_>],
-) -> Line {
-    let taking: Vec<&str> = receives
+    party: &'d PartyConfiguration,
+    receives: &[&'d ConfiguredLocation],
+    sends: &[Sending<'d>],
+) -> Line<'d> {
+    let taking: Vec<&'d str> = receives
         .iter()
         .filter(|location| location.accept.party.contains(&party.name))
         .map(|location| location.name.as_str())
         .collect();
-    let presenting: Vec<&Sending<'_>> = sends
+    let presenting: Vec<&Sending<'d>> = sends
         .iter()
         .filter(|sending| sending.party == party.name)
         .collect();
     let reached = Reached::of(!taking.is_empty(), !presenting.is_empty());
-    let mut said = Vec::new();
+    let mut said: Vec<Cow<'_, str>> = Vec::with_capacity(presenting.len() + 3);
     if !taking.is_empty() {
-        said.push(format!(
+        said.push(Cow::Owned(format!(
             "The Receive Location{} {} take{} it, recognizing it by its receive identities.",
             plural(taking.len()),
             taking.join(", "),
             if taking.len() == 1 { "s" } else { "" }
-        ));
+        )));
     }
     for sending in &presenting {
-        said.push(format!(
+        said.push(Cow::Owned(format!(
             "The Send Location {} presents its send identities{}.",
             sending.location, sending.named
-        ));
+        )));
     }
     if reached == Reached::NotHere {
-        said.push(format!(
+        said.push(Cow::Owned(format!(
             "No Location of node {node} takes it or presents its identities."
-        ));
+        )));
     }
     said.push(match &party.id {
-        Some(id) => format!("Its identifier is {id}."),
-        None => "It has no identifier.".to_string(),
+        Some(id) => Cow::Owned(format!("Its identifier is {id}.")),
+        None => Cow::Borrowed("It has no identifier."),
     });
-    let mut behind: Vec<Behind> = taking
-        .iter()
-        .map(|name| Behind::location(Applies::Receive, *name))
-        .collect();
+    let each: Vec<String> = party.identities.iter().map(said_of).collect();
+    let detail = if each.is_empty() {
+        Cow::Borrowed("none")
+    } else {
+        Cow::Owned(each.join("; "))
+    };
+    let mut behind: Vec<Behind<'d>> =
+        Vec::with_capacity(taking.len() + presenting.len() + each.len());
+    behind.extend(
+        taking
+            .iter()
+            .map(|name| Behind::location(Applies::Receive, name)),
+    );
     behind.extend(
         presenting
             .iter()
@@ -229,49 +267,34 @@ fn line(
     );
     let key = format!("parties.{}.identities", party.name);
     behind.extend(
-        party
-            .identities
-            .iter()
-            .map(|identity| Behind::setting(key.clone(), said_of(identity))),
+        each.into_iter()
+            .map(|identity| Behind::setting(key.clone(), identity)),
     );
     Line {
-        name: party.name.clone(),
-        detail: identities(party),
+        name: party.name.as_str().into(),
+        detail,
         state: reached.words(),
-        says: said.join(" "),
+        says: said.join(" ").into(),
         behind,
         actions: Vec::new(),
     }
 }
 
-/// A Party's identities in a few words: each mechanism, what it is for and
-/// its value, and the secret named where Xmip presents one; `none` where it
-/// holds none.
-fn identities(party: &PartyConfiguration) -> String {
-    if party.identities.is_empty() {
-        return "none".to_string();
-    }
-    party
-        .identities
-        .iter()
-        .map(said_of)
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
 /// One identity in words: `mutual-tls for receive: CN=a.example`, and
-/// `, presenting the secret a-sftp` where it names one.
+/// `, presenting the secret a-sftp` where it names one, written onto the
+/// words before it.
 fn said_of(identity: &PartyIdentity) -> String {
-    let said = format!(
+    let mut said = format!(
         "{} for {}: {}",
         identity.mechanism,
         identity.purpose.word(),
         identity.value
     );
-    match &identity.secret {
-        Some(secret) => format!("{said}, presenting the secret {secret}"),
-        None => said,
+    if let Some(secret) = &identity.secret {
+        said.push_str(", presenting the secret ");
+        said.push_str(secret);
     }
+    said
 }
 
 const fn plural(count: usize) -> &'static str {
