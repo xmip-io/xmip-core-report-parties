@@ -1,49 +1,45 @@
-# Xmip repository template — Rust
+# xmip-core-report-parties
 
-This repository is the starter snapshot for a Rust Xmip module repository. It is
-not an Xmip runtime capability.
+The Parties Report: the Parties a node recognizes, each with the
+identities it is recognized by and presented with, and the Locations of
+the node that take it or present it. A Report of
+[xmip-core-report](https://github.com/xmip-io/xmip-core-report), a module
+of its own as every Report is (ADR-0072, amendment 2026-12-09), one of
+Xmip's own, which xmip-core-operate carries into the runtime's list
+(`operate::reports`).
 
-For a .NET 11 surface — the PowerShell module, the desktop graphical user
-interface (GUI) in .NET Multi-platform App UI (MAUI) or the Blazor web GUI
-— use
-[xmip-template-dotnet](https://github.com/xmip-io/xmip-template-dotnet)
-instead. Architecture decision record ADR-0014: those surfaces are .NET 11
-over the C application binary interface (ABI); the command line is Rust, on
-the runtime's traits (amendments 2026-10-12 and 2026-11-17).
+## What it reads
 
-A repository generated from this template has independent history. Later
-template changes do not rewrite generated repositories, but for one file:
-`.github/workflows/verify.yml`, which `Sync-XmipEstate -Workflow` writes from
-here into every module, and `test/Workflow.Test.ps1` in the estate holds the
-same.
+A Report of data that already exists, which the runtime reads itself:
+nothing else presents it, so section 25 opens it as it opens a Quest's,
+on a node's configuration or a cluster's `cluster.xmip` sliced for one
+node, and changes nothing (ADR-0072, amendment 2026-12-09; `src/lib.rs`).
+It reads at three levels:
 
-## Before implementation
+1. **The node**, with a tally of its Parties by how it reaches each:
+   *received from and sent to*, *received from*, *sent to*, *not used
+   here*.
+2. **Its Parties**, one row each, in the order `[[parties]]` gives them:
+   the Party, how the node reaches it and its identities — each mechanism,
+   what it is for and its value, and the secret Xmip presents by its name,
+   never its value.
+3. **One Party**, with its identifier, each Receive Location that takes it
+   (`accept.party`), each Send Location that presents its `send`
+   identities — named on the Location, its Send Port or its Send Port
+   Group, as `configure::presenting::presents` reads it, the one reading a
+   node starts by — and each identity behind it.
 
-Follow [TEMPLATE_SETUP.md](TEMPLATE_SETUP.md), and item 3 first. The new
-repository must be classified and declared in the authoritative Xmip
-architecture manifest before its responsibility or dependencies are treated as
-accepted architecture.
+The Locations are the node's own and those the Applications it binds put
+on it; where what it binds does not read, the Report is refused in the
+words a node starting by it is refused in.
 
-## Building
+## Opening it
 
-A module builds only inside the Xmip estate. Mounted there, it is a member of
-the estate's one Cargo workspace and takes its version, edition, license,
-publish setting and lints from the estate's root `Cargo.toml`, and its
-toolchain from the root's `rust-toolchain.toml` (ADR-0016, amendment
-2026-11-27); it writes its own only where it differs.
+`xmip report Parties --configuration <path> [--node <node>] [--row
+<party>]`, `Get-XmipReport -Name Parties -Configuration <path> [-Node
+<node>] [-Row <party>]` and `/reports?report=Parties` open it.
 
-## Shared governance
+## Tests
 
-Repository-specific licensing remains explicit in [LICENSE](LICENSE).
-Contribution, security, support, issue and pull-request defaults are inherited
-from [xmip-io/.github](https://github.com/xmip-io/.github) when they are
-not overridden locally.
-
-## Verification
-
-The included workflow is manual-only and calls the versioned shared workflow at
-`xmip-io/.github@v1`. It does not run on pushes, pull requests or a
-schedule.
-
-The ordered stages are formatting, semantic analysis, linting, compilation and
-linking, and test execution. Packaging and publishing are not configured.
+`src/tests.rs`, over the one installation a test composes
+(`report::fixture::Composed`).
