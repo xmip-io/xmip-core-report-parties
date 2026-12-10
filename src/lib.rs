@@ -258,7 +258,7 @@ fn line<'d>(
     behind.extend(
         taking
             .iter()
-            .map(|name| Behind::location(Applies::Receive, name)),
+            .map(|&name| Behind::location(Applies::Receive, name)),
     );
     behind.extend(
         presenting
