@@ -218,12 +218,26 @@ fn line<'d>(
         .filter(|location| location.accept.party.contains(&party.name))
         .map(|location| location.name.as_str())
         .collect();
+    let declared: Vec<&str> = receives
+        .iter()
+        .filter(|location| location.from_party.as_ref() == Some(&party.name))
+        .map(|location| location.name.as_str())
+        .collect();
     let presenting: Vec<&Sending<'d>> = sends
         .iter()
         .filter(|sending| sending.party == party.name)
         .collect();
-    let reached = Reached::of(!taking.is_empty(), !presenting.is_empty());
+    let reached = Reached::of(
+        !taking.is_empty() || !declared.is_empty(),
+        !presenting.is_empty(),
+    );
     let mut said: Vec<Cow<'_, str>> = Vec::with_capacity(presenting.len() + 3);
+    for name in &declared {
+        said.push(Cow::Owned(format!(
+            "Receive Location {name} names it as the configured source. \
+             This label does not authenticate the caller."
+        )));
+    }
     if !taking.is_empty() {
         said.push(Cow::Owned(format!(
             "The Receive Location{} {} take{} it, recognizing it by its receive identities.",
@@ -258,6 +272,7 @@ fn line<'d>(
     behind.extend(
         taking
             .iter()
+            .chain(declared.iter().filter(|name| !taking.contains(name)))
             .map(|&name| Behind::location(Applies::Receive, name)),
     );
     behind.extend(

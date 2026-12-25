@@ -185,3 +185,18 @@ fn it_takes_no_parameter_and_names_its_row_and_levels() {
     assert_eq!(PartiesReport.row(), "party");
     assert_eq!(PartiesReport.levels().len(), 3);
 }
+
+#[test]
+fn a_configured_source_is_visible_without_claiming_an_authenticated_identity() {
+    let text = PARTIES.replace(
+        "accept = { mechanism = [\"mutual-tls\"], party = [\"a\", \"c\"] }",
+        "from_party = 'd'\naccept = { mechanism = ['circumstance'] }",
+    );
+    let answer = PartiesReport
+        .open(&Composed::of(&text), None, Some("d"))
+        .expect("opens");
+    let says = answer["full"]["says"].as_str().expect("explanation");
+    assert!(says.contains("Receive Location in names it as the configured source"));
+    assert!(!says.contains("recognizing it"));
+    assert_eq!(answer["full"]["behind"][0]["side"], "receive");
+}
