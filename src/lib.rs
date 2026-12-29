@@ -231,7 +231,7 @@ fn line<'d>(
         !taking.is_empty() || !declared.is_empty(),
         !presenting.is_empty(),
     );
-    let mut said: Vec<Cow<'_, str>> = Vec::with_capacity(presenting.len() + 3);
+    let mut said: Vec<Cow<'_, str>> = Vec::with_capacity(presenting.len() + 4);
     for name in &declared {
         said.push(Cow::Owned(format!(
             "Receive Location {name} names it as the configured source. \
@@ -261,6 +261,9 @@ fn line<'d>(
         Some(id) => Cow::Owned(format!("Its identifier is {id}.")),
         None => Cow::Borrowed("It has no identifier."),
     });
+    if let Some(contact) = &party.contact {
+        said.push(Cow::Owned(format!("Its contact is {contact}.")));
+    }
     let each: Vec<String> = party.identities.iter().map(said_of).collect();
     let detail = if each.is_empty() {
         Cow::Borrowed("none")

@@ -26,6 +26,7 @@ identities = [
 
 [[parties]]
 name = "d"
+contact = "ERP support"
 id = "0199f3a2-5c4e-7b1d-9a3f-2e8c6d4b1a04"
 identities = [{ mechanism = "mutual-tls", purpose = "receive", value = "CN=d.example" }]
 
@@ -49,6 +50,14 @@ fn opened(row: Option<&str>) -> Value {
     PartiesReport
         .open(&Composed::of(PARTIES), None, row)
         .expect("opens")
+}
+
+#[test]
+fn a_party_s_row_says_whom_to_ask_where_its_contact_is_named() {
+    let says = |row: &str| opened(Some(row)).to_string();
+
+    assert!(says("d").contains("Its contact is ERP support."));
+    assert!(!says("a").contains("Its contact is"));
 }
 
 #[test]
